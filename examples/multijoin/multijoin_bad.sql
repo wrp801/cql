@@ -1,0 +1,1 @@
+select c.name,o.id,p.name,oi.quantity, FROM customers c join orders o ON c.id = o.customer_id JOIN order_items oi on o.id = oi.order_id join products p ON oi.product_id = p.id where c.active = 1
