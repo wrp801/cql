@@ -1,0 +1,1 @@
+WITH SalesCTE AS (SELECT ProductID, SUM(Quantity) AS TotalSold FROM OrderDetails GROUP BY ProductID) SELECT p.ProductName, s.TotalSold FROM Products p INNER JOIN SalesCTE s ON p.ProductID = s.ProductID WHERE s.TotalSold > 100;
