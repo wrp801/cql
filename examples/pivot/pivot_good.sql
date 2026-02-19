@@ -1,4 +1,4 @@
--- FIX: if a case statement is within a function, then it should be inline
+-- NOTE: if a case statement is within a function, then it should be inline
 SELECT 
     s.year
     ,sum(case when s.quarter = 'Q1' then s.revenue else 0 end) as q1_revenue

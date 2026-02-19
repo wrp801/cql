@@ -1,4 +1,4 @@
--- FIX: cql is outputting the incorrect format for this. 
+-- BUG: cql is outputting the incorrect format for this. 
 /*
     The error is in this block:
 
