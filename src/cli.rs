@@ -5,7 +5,6 @@ use clap::Parser;
 #[command(about = "A T-SQL formatter with configurable options", long_about = None)]
 pub struct Args {
     /// Input SQL file (if not provided, reads from stdin)
-    #[arg(short, long)]
     pub input: Option<String>,
 
     /// Output file (if not provided, writes to stdout)
@@ -27,4 +26,8 @@ pub struct Args {
     /// Number of spaces per tab
     #[arg(long, default_value_t = 4)]
     pub tab_size: usize,
+
+    /// Puts operators such as group by, order by, and having on a single line
+    #[arg(long, default_value_t = false)]
+    pub inline_opperators: bool,
 }

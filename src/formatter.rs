@@ -6,6 +6,7 @@ pub struct FormatterConfig {
     pub trailing_commas: bool,
     pub inline_joins: bool,
     pub tab_size: usize,
+    pub inline_operators: bool,
 }
 
 impl From<&Args> for FormatterConfig {
@@ -15,6 +16,7 @@ impl From<&Args> for FormatterConfig {
             trailing_commas: args.trailing_commas,
             inline_joins: args.inline_joins,
             tab_size: args.tab_size,
+            inline_operators: args.inline_opperators,
         }
     }
 }
@@ -73,22 +75,42 @@ impl Formatter {
                         self.in_select_list = false;
                         return idx;
                     }
-                    "FROM" | "WHERE" | "GROUP" | "HAVING" | "ORDER" | "UNION" => {
+                    "FROM" | "WHERE" | "UNION" => {
                         self.output.push('\n');
                         self.output.push_str(&self.indent());
                         self.output.push_str(&self.format_token(kw));
-                        if upper == "GROUP" || upper == "ORDER" {
-                            if idx + 1 < tokens.len() {
-                                if let Token::Keyword(next_kw) = &tokens[idx + 1] {
-                                    if next_kw.to_uppercase() == "BY" {
-                                        self.output.push(' ');
-                                        self.output.push_str(&self.format_token(next_kw));
-                                        idx += 1;
-                                    }
+                        self.output.push(' ');
+                    }
+                    "GROUP" | "ORDER" => {
+                        self.output.push('\n');
+                        self.output.push_str(&self.indent());
+                        self.output.push_str(&self.format_token(kw));
+                        if idx + 1 < tokens.len() {
+                            if let Token::Keyword(next_kw) = &tokens[idx + 1] {
+                                if next_kw.to_uppercase() == "BY" {
+                                    self.output.push(' ');
+                                    self.output.push_str(&self.format_token(next_kw));
+                                    idx += 1;
                                 }
                             }
                         }
-                        self.output.push(' ');
+                        if self.config.inline_operators {
+                            self.output.push(' ');
+                        } else {
+                            idx = self.process_operator_list(tokens, idx + 1);
+                            return idx;
+                        }
+                    }
+                    "HAVING" => {
+                        self.output.push('\n');
+                        self.output.push_str(&self.indent());
+                        self.output.push_str(&self.format_token(kw));
+                        if self.config.inline_operators {
+                            self.output.push(' ');
+                        } else {
+                            idx = self.process_operator_list(tokens, idx + 1);
+                            return idx;
+                        }
                     }
                     "INNER" | "LEFT" | "RIGHT" | "FULL" | "CROSS" => {
                         self.output.push('\n');
@@ -99,6 +121,7 @@ impl Formatter {
                             if let Token::Keyword(next_kw) = &tokens[idx + 1] {
                                 if next_kw.to_uppercase() == "OUTER" || next_kw.to_uppercase() == "JOIN" {
                                     self.output.push_str(&self.format_token(next_kw));
+                                    self.output.push(' ');
                                     idx += 1;
                                 }
                             }
@@ -240,6 +263,14 @@ impl Formatter {
                     }
                 }
                 self.output.push(')');
+                // Add newline after closing paren if followed by SELECT (e.g., after CTE)
+                if idx + 1 < tokens.len() {
+                    if let Token::Keyword(kw) = &tokens[idx + 1] {
+                        if kw.to_uppercase() == "SELECT" {
+                            self.output.push('\n');
+                        }
+                    }
+                }
             }
             Token::Operator(op) => {
                 self.output.push(' ');
@@ -248,6 +279,16 @@ impl Formatter {
             }
             Token::Identifier(id) => {
                 self.output.push_str(id);
+                // Add space after identifier unless followed by dot, paren, comma, or semicolon
+                if idx + 1 < tokens.len() {
+                    match &tokens[idx + 1] {
+                        Token::Dot | Token::OpenParen | Token::CloseParen | Token::Comma | Token::Semicolon => {}
+                        _ => self.output.push(' '),
+                    }
+                }
+            }
+            Token::Dot => {
+                self.output.push('.');
             }
             Token::Number(num) => {
                 self.output.push_str(num);
@@ -315,6 +356,55 @@ impl Formatter {
         idx
     }
 
+    fn process_operator_list(&mut self, tokens: &[Token], start_idx: usize) -> usize {
+        let mut idx = start_idx;
+        let mut is_first = true;
+
+        self.output.push('\n');
+        self.indent_level += 1;
+
+        while idx < tokens.len() {
+            if let Token::Keyword(kw) = &tokens[idx] {
+                let upper = kw.to_uppercase();
+                if matches!(upper.as_str(), "FROM" | "WHERE" | "GROUP" | "ORDER" | "HAVING" | "UNION" | "SELECT" |
+                    "INNER" | "LEFT" | "RIGHT" | "FULL" | "CROSS" | "JOIN") {
+                    self.indent_level -= 1;
+                    return idx;
+                }
+            }
+
+            if let Token::Semicolon = &tokens[idx] {
+                self.indent_level -= 1;
+                return idx;
+            }
+
+            if let Token::Comma = &tokens[idx] {
+                if self.config.trailing_commas {
+                    self.output.push(',');
+                    self.output.push('\n');
+                    self.output.push_str(&self.indent());
+                } else {
+                    self.output.push('\n');
+                    self.output.push_str(&self.indent());
+                    self.output.push(',');
+                }
+                is_first = false;
+                idx += 1;
+                continue;
+            }
+
+            if is_first {
+                self.output.push_str(&self.indent());
+                is_first = false;
+            }
+
+            idx = self.format_simple_token(tokens, idx);
+        }
+
+        self.indent_level -= 1;
+        idx
+    }
+
     fn format_simple_token(&mut self, tokens: &[Token], idx: usize) -> usize {
         match &tokens[idx] {
             Token::Keyword(kw) => {
@@ -371,6 +461,18 @@ impl Formatter {
                 }
             }
             Token::CloseParen => {
+                // Put closing paren on its own line if followed by SELECT (e.g., after CTE)
+                if idx + 1 < tokens.len() {
+                    if let Token::Keyword(kw) = &tokens[idx + 1] {
+                        if kw.to_uppercase() == "SELECT" {
+                            self.output.push('\n');
+                            self.output.push_str(&" ".repeat(self.config.tab_size));
+                            self.output.push(')');
+                            self.output.push('\n');
+                            return idx + 1;
+                        }
+                    }
+                }
                 self.output.push(')');
             }
             Token::Operator(op) => {
@@ -380,6 +482,16 @@ impl Formatter {
             }
             Token::Identifier(id) => {
                 self.output.push_str(id);
+                // Add space after identifier unless followed by dot, paren, comma, or semicolon
+                if idx + 1 < tokens.len() {
+                    match &tokens[idx + 1] {
+                        Token::Dot | Token::OpenParen | Token::CloseParen | Token::Comma | Token::Semicolon => {}
+                        _ => self.output.push(' '),
+                    }
+                }
+            }
+            Token::Dot => {
+                self.output.push('.');
             }
             Token::Number(num) => {
                 self.output.push_str(num);

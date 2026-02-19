@@ -113,6 +113,11 @@ impl Lexer {
             return Some(Token::Semicolon);
         }
 
+        if ch == '.' {
+            self.advance();
+            return Some(Token::Dot);
+        }
+
         if ch == '\'' || ch == '"' {
             return Some(Token::String(self.read_string(ch)));
         }

@@ -8,6 +8,7 @@ pub enum Token {
     Semicolon,
     OpenParen,
     CloseParen,
+    Dot,
     Number(String),
     String(String),
     Whitespace,
