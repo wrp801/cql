@@ -1,10 +1,9 @@
--- NOTE: If it is a `select *`, then it should be inline with the `from`
-select * from employees 
-where 
-    departmentid in (
-        select 
-            departmentid 
-        from departments 
-        where 
-            location = 'new york'
+select * from Employees
+where
+    DepartmentID in (
+        select
+            DepartmentID
+        from Departments
+        where
+            Location = 'New York'
     );

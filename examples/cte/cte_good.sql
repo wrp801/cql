@@ -1,17 +1,16 @@
-with salescte as (
-    select 
-        productid 
-        ,sum(quantity) as totalsold 
-    from orderdetails 
-    group by 
-        productid
-) 
-
-select 
-    p.productname 
-    ,s.totalsold 
-from products p 
-inner join salescte s 
-    on p.productid = s.productid 
-where 
-    s.totalsold > 100;
+with SalesCTE as (
+    select
+        ProductID
+        ,sum(Quantity) as TotalSold
+    from OrderDetails
+    group by
+        ProductID
+)
+select
+    p.ProductName
+    ,s.TotalSold
+from Products p
+inner join SalesCTE s
+    on p.ProductID = s.ProductID
+where
+    s.TotalSold > 100;

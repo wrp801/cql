@@ -1,0 +1,1 @@
+SELECT e.name, e.department_id, e.salary, ROW_NUMBER() OVER (PARTITION BY e.department_id ORDER BY e.salary DESC) as dept_rank, sum(e.salary) over (partition by e.department_id) as dept_total FROM employees e WHERE e.active = 1 and e.hire_date between '2020-01-01' and '2024-12-31' ORDER BY e.department_id, dept_rank
