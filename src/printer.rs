@@ -115,7 +115,10 @@ impl<'a> Printer<'a> {
         }
         if self.cur.is_empty() {
             self.cur_phys = self.cur_indent + self.jinja_depth;
-        } else if self.needs_space(cls, ws_before, is_jinja) {
+        } else if self.needs_space(cls, ws_before, is_jinja)
+            // `- -1` must not become `--1`, which is a comment
+            || (self.cur.ends_with('-') && text.starts_with('-'))
+        {
             self.cur.push(' ');
         }
         self.cur.push_str(text);

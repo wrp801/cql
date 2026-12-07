@@ -56,6 +56,14 @@ impl Lexer {
         let mut s: String = self.input[self.pos..self.pos + open_len].iter().collect();
         self.pos += open_len;
         while let Some(c) = self.current() {
+            // Quotes inside an embedded Jinja tag don't end the string: '{{ var('x') }}'
+            if c == '{' && matches!(self.peek(1), Some('{' | '%')) {
+                if let Some(end) = self.jinja_close(self.pos) {
+                    s.extend(&self.input[self.pos..end + 2]);
+                    self.pos = end + 2;
+                    continue;
+                }
+            }
             s.push(c);
             self.pos += 1;
             if c == close {
@@ -70,33 +78,35 @@ impl Lexer {
         s
     }
 
-    fn read_jinja(&mut self) -> Token {
-        let open = self.peek(1).unwrap();
-        let close = match open {
-            '{' => "}}",
-            '%' => "%}",
-            _ => "#}",
-        };
-        let start = self.pos + 2;
-        let mut i = start;
+    /// Position of the closing delimiter of the Jinja tag opening at `at`,
+    /// ignoring delimiters inside quoted strings.
+    fn jinja_close(&self, at: usize) -> Option<usize> {
+        let open = *self.input.get(at + 1)?;
+        let close = if open == '{' { '}' } else { open };
         let mut quote: Option<char> = None;
-        let mut end = self.input.len();
+        let mut i = at + 2;
         while i < self.input.len() {
             let c = self.input[i];
             if let Some(q) = quote {
-                if c == q {
+                if c == '\\' {
+                    i += 1;
+                } else if c == q {
                     quote = None;
                 }
             } else if open != '#' && (c == '\'' || c == '"') {
                 quote = Some(c);
-            } else if c == close.chars().next().unwrap()
-                && self.input.get(i + 1) == close.chars().nth(1).as_ref()
-            {
-                end = i;
-                break;
+            } else if c == close && self.input.get(i + 1) == Some(&'}') {
+                return Some(i);
             }
             i += 1;
         }
+        None
+    }
+
+    fn read_jinja(&mut self) -> Token {
+        let open = self.peek(1).unwrap();
+        let start = self.pos + 2;
+        let end = self.jinja_close(self.pos).unwrap_or(self.input.len());
         let raw: String = self.input[start..end].iter().collect();
         self.pos = (end + 2).min(self.input.len());
 
@@ -198,6 +208,10 @@ impl Lexer {
             ')' => return single(Kind::RParen, self),
             ',' => return single(Kind::Comma, self),
             ';' => return single(Kind::Semi, self),
+            '*' if self.peek(1) == Some('=') => {
+                self.pos += 2;
+                return Some(self.tok(Kind::Op, "*=".to_string()));
+            }
             '*' => return single(Kind::Star, self),
             _ => {}
         }
@@ -208,9 +222,23 @@ impl Lexer {
             Some(Kind::Ident | Kind::RParen | Kind::JinjaExpr | Kind::Number | Kind::Str)
         );
         if ch.is_ascii_digit()
+            || (ch == '$' && self.peek(1).is_some_and(|c| c.is_ascii_digit()))
             || (ch == '.' && self.peek(1).is_some_and(|c| c.is_ascii_digit()) && !operand_before)
         {
-            let text = self.read_while(|c| c.is_alphanumeric() || c == '.');
+            let mut text = String::from(ch);
+            self.pos += 1;
+            text += &self.read_while(|c| c.is_alphanumeric() || c == '.');
+            // Signed exponent: 1e-5 (but not hex, where 0x1E-5 is a subtraction)
+            let hex = text.starts_with("0x") || text.starts_with("0X");
+            if !hex
+                && text.ends_with(['e', 'E'])
+                && matches!(self.current(), Some('+' | '-'))
+                && self.peek(1).is_some_and(|c| c.is_ascii_digit())
+            {
+                text.push(self.input[self.pos]);
+                self.pos += 1;
+                text += &self.read_while(|c| c.is_ascii_digit());
+            }
             return Some(self.tok(Kind::Number, text));
         }
         if ch == '.' {

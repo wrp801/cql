@@ -124,3 +124,23 @@ fn empty_input() {
     assert_eq!(format("", &FormatConfig::default()), "");
     assert_eq!(format("  \n\n", &FormatConfig::default()), "");
 }
+
+/// Formatting must never change what the SQL means.
+#[test]
+fn tokens_are_not_split_or_merged() {
+    for expr in [
+        "'{{ var('Start Date') }}'",
+        "'it''s {{ var(\"x\") }}'",
+        "1e-5",
+        "0x1E - 5",
+        "$1.50",
+        "- -1",
+        "a - -1",
+        "col_{{ 'a' if x else 'b' }}",
+    ] {
+        let out = format(&format!("select {expr} from t"), &FormatConfig::default());
+        assert_eq!(out, format!("select\n    {expr}\nfrom t\n"));
+    }
+    let out = format("update t set a *= 2", &FormatConfig::default());
+    assert_eq!(out, "update t\nset\n    a *= 2\n");
+}
